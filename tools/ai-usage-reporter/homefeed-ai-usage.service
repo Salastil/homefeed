@@ -1,0 +1,10 @@
+[Unit]
+Description=Post Claude / Antigravity usage limits to homefeed
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Set HOMEFEED_URL to your deployment URL and update the path to this checkout:
+# Environment=HOMEFEED_URL=https://homefeed.example.com
+ExecStart=/usr/bin/env node /path/to/homefeed/tools/ai-usage-reporter/report-ai-usage.mjs
+TimeoutStartSec=60

@@ -1,0 +1,34 @@
+{
+  "name": "homefeed-backend",
+  "version": "1.0.0",
+  "description": "Homefeed backend — ingestion, clustering, synthesis, and the public/admin API",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/index.ts",
+    "build": "node scripts/check-thread-boundary.mjs && tsc",
+    "start": "node --experimental-sqlite dist/index.js",
+    "typecheck": "node scripts/check-thread-boundary.mjs && tsc --noEmit",
+    "check:threads": "node scripts/check-thread-boundary.mjs"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fastify/cookie": "^11.1.2",
+    "@fastify/cors": "^11.3.0",
+    "@fastify/multipart": "^10.1.1",
+    "@mozilla/readability": "^0.6.0",
+    "adm-zip": "^0.6.0",
+    "fastify": "^5.10.0",
+    "jsdom": "^29.1.1",
+    "rss-parser": "^3.13.0",
+    "telegram": "^2.26.22",
+    "undici": "^7.28.0"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/jsdom": "^28.0.3",
+    "@types/node": "^26.1.1",
+    "tsx": "^4.23.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,93 @@
+services:
+  # Pull-only variant of docker-compose.yml for a deploy host that only has this one
+  # file — no backend/frontend source tree alongside it (e.g. Unraid's Compose Manager,
+  # which stores just the compose file under /boot/config/plugins/compose.manager/...).
+  # Build and push images elsewhere (`docker compose build && docker compose push`
+  # against the main docker-compose.yml, which still has the `build:` blocks), then
+  # deploy here with `docker compose -f docker-compose.prod.yml up -d`. Compose Manager
+  # (and Compose generally) treats a `build:` key as reason to build over pulling even
+  # when the image already exists in the registry — omitting it entirely is what makes
+  # this variant pull-only. Everything else — environment, ports, volumes, healthcheck,
+  # network_mode — is identical to docker-compose.yml; see that file's comments.
+  #
+  # Set PUBLIC_ORIGIN (or edit FRONTEND_ORIGIN/ORIGIN directly if your compose
+  # manager doesn't reliably source a project .env file). A mismatch between
+  # FRONTEND_ORIGIN and ORIGIN breaks the site outright (SvelteKit's SSR fetch
+  # rejects the backend's CORS response the moment these two don't match
+  # character-for-character — see root README.md's reverse-proxy section).
+  backend:
+    image: ${REGISTRY:-ghcr.io/your-org}/homefeed-backend:${IMAGE_TAG:-latest}
+    environment:
+      PORT: "4000"
+      FRONTEND_ORIGIN: ${PUBLIC_ORIGIN:-https://homefeed.example.com}
+      DB_PATH: /app/data/homefeed.db
+      MEDIA_DIR: /app/data/media
+      WIDGETS_INSTALLED_DIR: /app/data/widgets-installed
+      NODE_ENV: production
+      PRIVATE_ACCESS_PASSWORD: ${PRIVATE_ACCESS_PASSWORD:-}
+      # The admin password: whatever you set here IS the key the admin panel asks for, and
+      # it is the only thing protecting /api/admin/*. Use a long one (16+ characters; the
+      # backend warns at startup if it is shorter). It must be listed HERE to reach the
+      # container - a value in this project's .env that isn't forwarded by a line like this
+      # is silently ignored, and the backend then invents a random key of its own on every
+      # recreate (no writable backend/.env inside the container to remember it).
+      # If this stack's .env substitution doesn't reliably apply (as PUBLIC_ORIGIN's didn't
+      # - see FRONTEND_ORIGIN/ORIGIN above), set it as a literal value in Compose Manager's
+      # own environment editor instead. Avoid $ in the value (compose treats it as a variable).
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+    volumes:
+      - backend-data:/app/data
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+      - "${FRONTEND_PORT:-3000}:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      # Keep server-side rendering on the LAN. VITE_BACKEND_URL is baked in as the public
+      # URL (the browser needs that), but without this entry the frontend's SSR fetches
+      # resolve it externally and hairpin back in through the router - a WAN round trip
+      # and extra router connections for every render. Pointing it straight at your reverse
+      # proxy keeps SNI/TLS and the vhost match intact.
+      # Declared on backend because the frontend uses network_mode: service:backend and so
+      # shares this container's /etc/hosts (Docker rejects extra_hosts on a container-networked
+      # service). Set PUBLIC_HOST and LAN_HOST_IP in .env to your domain and reverse-proxy
+      # LAN IP, otherwise every server-rendered page 500s with "fetch failed".
+      - "${PUBLIC_HOST:-homefeed.example.com}:${LAN_HOST_IP:-192.168.1.100}"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:4000/api/categories').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    image: ${REGISTRY:-ghcr.io/your-org}/homefeed-frontend:${IMAGE_TAG:-latest}
+    network_mode: "service:backend"
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      ORIGIN: ${PUBLIC_ORIGIN:-https://homefeed.example.com}
+      ADMIN_PANEL_ENABLED: ${ADMIN_PANEL_ENABLED:-false}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  backend-data:
+    # Pinned to an existing volume by its exact name instead of letting Compose derive
+    # "<project>_backend-data". The derived name changes with the project name, and
+    # Compose Manager's project name is whatever is in its project_name file - which once
+    # drifted from the folder name, so its Up button silently created a fresh, empty
+    # database next to the real one. `external` also means Compose will refuse to start
+    # (rather than quietly create a blank volume) if this one is ever missing, and that
+    # `down -v` can never delete it. On a brand-new host, create it first:
+    #   docker volume create homefeed_backend-data
+    external: true
+    name: ${BACKEND_DATA_VOLUME:-homefeed_backend-data}
